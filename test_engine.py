@@ -19,4 +19,10 @@ class Tests(unittest.TestCase):
  def test_limit(self):
   for wait in (0,30,31):
    a=dict(train='БВ 1',direction='София',planned=(self.now-timedelta(minutes=40)).isoformat(),expected=(self.now+timedelta(minutes=30)).isoformat());b=dict(train='ПВ 2',direction='Видин',planned=(self.now+timedelta(minutes=35-wait)).isoformat(),expected=(self.now+timedelta(minutes=35-wait)).isoformat());r=connections([a],[b],self.now)[0];self.assertEqual(r['wait'],wait);self.assertEqual(r['within_limit'],wait<=30)
+ def test_registry(self):
+  self.assertEqual(len(registry()),39);self.assertEqual(len(CANDIDATES),39);self.assertEqual(CANDIDATES['Горна Оряховица'],'gorna-orjahovica');self.assertEqual(len(REGISTRY),3)
+ def test_stage(self):
+  import subprocess,sys
+  env=dict(os.environ,VERIFIED_STATIONS_JSON='{"Варна":"varna"}',STATION_STAGE='4')
+  subprocess.run([sys.executable,'-c','import engine; assert len(engine.REGISTRY)==4'],env=env,check=True)
 if __name__=='__main__':unittest.main()

@@ -8,6 +8,21 @@ from urllib.parse import urlsplit
 TZ=ZoneInfo('Europe/Sofia'); BASE='https://live.bdz.bg/bg/'
 STATIONS='София|София Север|Искър|Мездра|Червен бряг|Левски|Горна Оряховица|Русе|Каспичан|Варна|Карнобат|Бургас|Дъбово|Тулово|Стара Загора|Пловдив|Септември|Карлово|Перник|Дупница|Бойчиновци|Брусарци|Самуил|Синдел|Волуяк|Зимница|Димитровград|Нова Загора|Подуяне Пътническа|Радомир|Съединение|Долно Езерово|Комунари|Ветово|Царева ливада|Дряново|Ямбол|Крумово|Белозем'.split('|')
 REGISTRY={'София':'sofia','Мездра':'mezdra','Горна Оряховица':'gorna-orjahovica'}
+# Only the pilot addresses have evidence from earlier deployment.
+PILOT=dict(REGISTRY)
+SLUGS='sofia sofia-sever iskar mezdra cherven-brjag levski gorna-orjahovica ruse kaspichan varna karnobat burgas dabovo tulovo stara-zagora plovdiv septemvri karlovo pernik dupnica bojchinovci brusarci samuil sindel volujak zimnica dimitrovgrad nova-zagora podujane-patnicheska radomir saedinenie dolno-ezerovo komunari vetovo careva-livada drjanovo jambol krumovo belozem'.split()
+CANDIDATES=dict(zip(STATIONS,SLUGS))
+def registry():
+ return {s:dict(slug=CANDIDATES[s],verified=s in VERIFIED,active=s in REGISTRY and os.getenv("ENABLE_LIVE")=="1") for s in STATIONS}
+# Additional stations require explicit verified mapping, never guessed activation.
+extra=json.loads(os.getenv('VERIFIED_STATIONS_JSON','{}'))
+if not isinstance(extra,dict) or any(k not in STATIONS or not isinstance(v,str) or not re.fullmatch('[a-z0-9-]+',v) for k,v in extra.items()): raise ValueError('Invalid verified station mapping')
+CANDIDATES.update(extra)
+# Explicit stage size limits request load; pilot remains default.
+STAGE=max(3,min(39,int(os.getenv('STATION_STAGE','3'))))
+VERIFIED=dict(PILOT,**extra)
+REGISTRY={s:VERIFIED[s] for s in list(PILOT)+[s for s in STATIONS if s in extra and s not in PILOT] if s in VERIFIED}
+REGISTRY=dict(list(REGISTRY.items())[:STAGE])
 class Text(HTMLParser):
  def __init__(self): super().__init__(); self.parts=[]; self.skip=0
  def handle_starttag(self,t,a):
@@ -72,10 +87,10 @@ def scan():
    for kind in ('arrivals','departures'):
     url=BASE+slug+'/'+kind
     try:
-     with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'RailConnectBG/0.4.1 (pilot)'}),timeout=15) as f: html=f.read().decode('utf-8')
+     with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'RailConnectBG/0.5 (pilot)'}),timeout=15) as f: html=f.read().decode('utf-8')
      r,stamp=parse(html,s,datetime.now(TZ),kind,diagnostics); rows[kind]=r; stamps.append(stamp)
     except Exception as e: errors.append(dict(kind=kind,url=url,reason=str(e)))
-    time.sleep(5)
+    time.sleep(10)
    value=dict(updated=min(stamps).isoformat() if stamps else None,connections=connections(rows.get('arrivals',[]),rows.get('departures',[]),datetime.now(TZ)) if len(rows)==2 else [],error=None if stamps else 'Няма надеждни данни',arrivals=rows.get('arrivals',[]),departures=rows.get('departures',[]),diagnostics=diagnostics,errors=errors)
    with lock: state[s]=value
   time.sleep(180)
@@ -84,6 +99,9 @@ class Handler(SimpleHTTPRequestHandler):
   self.path=urlsplit(self.path).path
   if self.path=='/health':
    self.send_response(200);self.end_headers();self.wfile.write(b'OK');return
+  if self.path=='/api/registry':
+   data=json.dumps(registry(),ensure_ascii=False).encode()
+   self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.end_headers();self.wfile.write(data);return
   if self.path=='/api/status':
    with lock: data=json.dumps(state,ensure_ascii=False).encode()
    self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(data)
