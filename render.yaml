@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: rail-connect-bg
+    runtime: python
+    plan: free
+    buildCommand: python -m py_compile engine.py
+    startCommand: python engine.py
+    healthCheckPath: /health
+    envVars:
+      - key: ENABLE_LIVE
+        value: '0'
