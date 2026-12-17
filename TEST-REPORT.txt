@@ -1,0 +1,47 @@
+test_cancelled (test_engine.Tests.test_cancelled) ... ok
+test_isolation (test_engine.Tests.test_isolation) ... ok
+test_limit (test_engine.Tests.test_limit) ... ok
+test_midnight (test_engine.Tests.test_midnight) ... ok
+test_missing_time (test_engine.Tests.test_missing_time) ... ok
+test_registry (test_engine.Tests.test_registry) ... ok
+test_stage (test_engine.Tests.test_stage) ... ok
+test_stale (test_engine.Tests.test_stale) ... ok
+test_zero (test_engine.Tests.test_zero) ... ok
+test_alternatives (test_engine.UpgradeTests.test_alternatives) ... ok
+test_history (test_engine.UpgradeTests.test_history) ... ok
+test_403_global (test_engine.VerificationTests.test_403_global) ... ok
+test_404 (test_engine.VerificationTests.test_404) ... ok
+test_429_global (test_engine.VerificationTests.test_429_global) ... ok
+test_429_stops_second_board (test_engine.VerificationTests.test_429_stops_second_board) ... ok
+test_503_retry_after (test_engine.VerificationTests.test_503_retry_after) ... ok
+test_503_retry_exhausted (test_engine.VerificationTests.test_503_retry_exhausted) ... ok
+test_all_39_stage (test_engine.VerificationTests.test_all_39_stage) ... ok
+test_candidate_changed_not_restored (test_engine.VerificationTests.test_candidate_changed_not_restored) ... ok
+test_canonical_saved (test_engine.VerificationTests.test_canonical_saved) ... ok
+test_different_canonical (test_engine.VerificationTests.test_different_canonical) ... ok
+test_disabled (test_engine.VerificationTests.test_disabled) ... ok
+test_empty_address_verified (test_engine.VerificationTests.test_empty_address_verified) ... ok
+test_failure_fairness (test_engine.VerificationTests.test_failure_fairness) ... ok
+test_fresh_valid (test_engine.VerificationTests.test_fresh_valid) ... ok
+test_history_with_registry_only (test_engine.VerificationTests.test_history_with_registry_only) ... ok
+test_invalid_config (test_engine.VerificationTests.test_invalid_config) ... ok
+test_network_retry (test_engine.VerificationTests.test_network_retry) ... ok
+test_partial_identity (test_engine.VerificationTests.test_partial_identity) ... ok
+test_pause_skips_scan (test_engine.VerificationTests.test_pause_skips_scan) ... ok
+test_request_pacing (test_engine.VerificationTests.test_request_pacing) ... ok
+test_retry_after_cooldown (test_engine.VerificationTests.test_retry_after_cooldown) ... ok
+test_safe_redirect (test_engine.VerificationTests.test_safe_redirect) ... ok
+test_scan_valid_and_partial (test_engine.VerificationTests.test_scan_valid_and_partial) ... ok
+test_stage_and_restart (test_engine.VerificationTests.test_stage_and_restart) ... ok
+test_stale_board (test_engine.VerificationTests.test_stale_board) ... ok
+test_storage_failure (test_engine.VerificationTests.test_storage_failure) ... ok
+test_unknown_html (test_engine.VerificationTests.test_unknown_html) ... ok
+test_unsafe_redirect (test_engine.VerificationTests.test_unsafe_redirect) ... ok
+test_wrong_board (test_engine.VerificationTests.test_wrong_board) ... ok
+test_wrong_station_even_if_in_body (test_engine.VerificationTests.test_wrong_station_even_if_in_body) ... ok
+
+----------------------------------------------------------------------
+Ran 41 tests in 0.385s
+
+OK
+PASS: Python compilation and JavaScript syntax; HTTP smoke test completed with LIVE disabled (8 endpoints).
