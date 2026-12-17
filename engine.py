@@ -49,7 +49,7 @@ def connections(a,b,now,minimum=5):
 state={s:dict(error="Очаква първа проверка",connections=[]) for s in STATIONS}; lock=threading.Lock()
 def scan():
  while True:
-  for s in STATIONS:
+   for s in ('София','Мездра','Горна Оряховица'):
    try:
     rows=[]
     for kind in ('arrivals','departures'):
