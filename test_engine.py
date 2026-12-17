@@ -1,12 +1,22 @@
 import unittest
 from engine import *
 class Tests(unittest.TestCase):
- def test_parse(self):
-  now=datetime(2026,12,17,14,0,tzinfo=TZ)
-  html='<h1>Мездра</h1><h2>Пристигащи</h2><div>13:50</div><div>14:25</div><div>София</div><div>ЕВ 201</div><div>Коловоз 4</div><div>Закъснение 35 мин.</div>Информацията за движението Данни към 14:00'
-  rows,_=parse(html,'Мездра',now,'arrivals');self.assertEqual(rows[0]['delay'],35);self.assertEqual(rows[0]['track'],'4')
-  for wait in (0,30,31):
-   a=rows[0].copy(); b=dict(train='ПВ 123',direction='Видин',planned=(now+timedelta(minutes=30-wait)).isoformat(),expected=(now+timedelta(minutes=30-wait)).isoformat()); a['planned']=(now-timedelta(minutes=40)).isoformat();self.assertEqual(connections([a],[b],now-timedelta(minutes=2))[0]['wait'],wait)
+ def setUp(self): self.now=datetime(2026,12,17,23,55,tzinfo=TZ)
+ def parse_rows(self,body):
+  d=[]; r,_=parse('Мездра Пристигащи '+body+' Информацията за движението Данни към 23:55','Мездра',self.now,'arrivals',d);return r,d
+ def test_midnight(self):
+  r,d=self.parse_rows('23:50 00:25 София БВ 201 Закъснение 35 мин.');self.assertEqual(r[0]['expected'],'2026-12-18T00:25:00+02:00');self.assertFalse(d)
+ def test_isolation(self):
+  r,d=self.parse_rows('23:50 00:20 София БВ 201 Закъснение 35 мин. 23:55 Видин ПВ 202');self.assertEqual(r[0]['train'],'ПВ 202');self.assertEqual(d[0]['train'],'БВ 201')
+ def test_zero(self):
+  r,d=self.parse_rows('23:50 23:50 София БВ 201 Закъснение 0 мин.');self.assertEqual(r[0]['delay'],0)
+ def test_missing_time(self):
+  r,d=self.parse_rows('23:50 София БВ 201 Закъснение 35 мин.');self.assertFalse(r);self.assertEqual(len(d),1)
+ def test_cancelled(self):
+  r,d=self.parse_rows('23:50 София БВ 201 отменен');self.assertFalse(r);self.assertIsNone(d[0]['delay'])
  def test_stale(self):
-  with self.assertRaises(ValueError):parse('Мездра Пристигащи Данни към 12:00','Мездра',datetime(2026,12,17,14,0,tzinfo=TZ),'arrivals')
+  with self.assertRaises(ValueError):parse('Мездра Пристигащи Данни към 12:00','Мездра',self.now,'arrivals')
+ def test_limit(self):
+  for wait in (0,30,31):
+   a=dict(train='БВ 1',direction='София',planned=(self.now-timedelta(minutes=40)).isoformat(),expected=(self.now+timedelta(minutes=30)).isoformat());b=dict(train='ПВ 2',direction='Видин',planned=(self.now+timedelta(minutes=35-wait)).isoformat(),expected=(self.now+timedelta(minutes=35-wait)).isoformat());r=connections([a],[b],self.now)[0];self.assertEqual(r['wait'],wait);self.assertEqual(r['within_limit'],wait<=30)
 if __name__=='__main__':unittest.main()
