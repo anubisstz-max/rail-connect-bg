@@ -26,3 +26,17 @@ class Tests(unittest.TestCase):
   env=dict(os.environ,VERIFIED_STATIONS_JSON='{"Варна":"varna"}',STATION_STAGE='4')
   subprocess.run([sys.executable,'-c','import engine; assert len(engine.REGISTRY)==4'],env=env,check=True)
 if __name__=='__main__':unittest.main()
+
+class UpgradeTests(unittest.TestCase):
+ def test_alternatives(self):
+  now=datetime(2026,12,17,20,tzinfo=TZ)
+  r={'incoming':{'expected':now.isoformat()},'outgoing':{'train':'1','direction':'Варна'}}
+  t={'train':'2','direction':'Варна','expected':(now+timedelta(minutes=6)).isoformat()}
+  self.assertEqual(alternatives(r,[t],now),[t])
+  self.assertEqual(alternatives(r,[dict(t,direction='Бургас')],now),[])
+ def test_history(self):
+  import tempfile,engine
+  from unittest.mock import patch
+  with tempfile.TemporaryDirectory() as d,patch.object(engine,'HISTORY',Path(d)/'test.db'):
+   stamp=datetime.now(TZ).isoformat();v={'updated':stamp,'arrivals':[{'train':'1','planned':stamp,'delay':10}]}
+   record('София',v);record('София',v);self.assertEqual(len(history()),1)

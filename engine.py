@@ -1,4 +1,4 @@
-import re,json,time,threading,urllib.request,os,math
+import sqlite3,re,json,time,threading,urllib.request,os,math
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from html.parser import HTMLParser
@@ -80,25 +80,59 @@ def connections(a,b,now,minimum=5):
    wait=max(0,math.ceil((ae+minimum*60-de)/60)); result.append(dict(incoming=x,outgoing=y,wait=wait,kind='Възможна, непотвърдена',within_limit=wait<=30))
  return sorted(result,key=lambda r:-r['wait'])
 state={s:dict(error='Извън тестовия обхват' if s not in REGISTRY else 'Автоматичното извличане е изключено',connections=[]) for s in STATIONS}; lock=threading.Lock()
+progress=dict(current=None, completed=0, total=len(REGISTRY), next_check=None, last_check=None)
+checks={}
+HISTORY=Path(os.getenv('HISTORY_PATH','rail_history.sqlite3'))
+def record(s,value):
+ if not value.get('updated'): return
+ with sqlite3.connect(HISTORY) as db:
+  db.execute('CREATE TABLE IF NOT EXISTS history (station TEXT, stamp TEXT, kind TEXT, train TEXT, planned TEXT, delay INTEGER, PRIMARY KEY(station,stamp,kind,train,planned))')
+  for kind in ('arrivals','departures'):
+   db.executemany('INSERT OR IGNORE INTO history VALUES (?,?,?,?,?,?)',[(s,value['updated'],kind,t['train'],t['planned'],t['delay']) for t in value.get(kind,[])])
+  db.execute('DELETE FROM history WHERE stamp < ?',((datetime.now(TZ)-timedelta(days=7)).isoformat(),))
+def history():
+ if not HISTORY.exists(): return []
+ with sqlite3.connect(HISTORY) as db:
+  return [dict(zip(('station','stamp','kind','train','planned','delay'),r)) for r in db.execute('SELECT * FROM history ORDER BY stamp DESC LIMIT 200')]
+def alternatives(r, departures, now):
+ target=r['outgoing']['direction'].strip().casefold()
+ earliest=max(datetime.fromisoformat(r['incoming']['expected'])+timedelta(minutes=5),now)
+ return sorted([t for t in departures if t['direction'].strip().casefold()==target and t['train']!=r['outgoing']['train'] and datetime.fromisoformat(t['expected'])>=earliest],key=lambda t:t['expected'])[:3]
 def scan():
  while True:
+  with lock: progress.update(completed=0,next_check=None)
   for s,slug in REGISTRY.items():
+   with lock: progress.update(current=s); checks.setdefault(s,{})["last_attempt"]=datetime.now(TZ).isoformat()
    diagnostics=[]; rows={}; stamps=[]; errors=[]
    for kind in ('arrivals','departures'):
     url=BASE+slug+'/'+kind
     try:
-     with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'RailConnectBG/0.5 (pilot)'}),timeout=15) as f: html=f.read().decode('utf-8')
+     with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'RailConnectBG/0.6 (pilot)'}),timeout=15) as f: html=f.read().decode('utf-8')
      r,stamp=parse(html,s,datetime.now(TZ),kind,diagnostics); rows[kind]=r; stamps.append(stamp)
     except Exception as e: errors.append(dict(kind=kind,url=url,reason=str(e)))
     time.sleep(10)
    value=dict(updated=min(stamps).isoformat() if stamps else None,connections=connections(rows.get('arrivals',[]),rows.get('departures',[]),datetime.now(TZ)) if len(rows)==2 else [],error=None if stamps else 'Няма надеждни данни',arrivals=rows.get('arrivals',[]),departures=rows.get('departures',[]),diagnostics=diagnostics,errors=errors)
-   with lock: state[s]=value
+   for r in value['connections']: r['alternatives']=alternatives(r,value['departures'],datetime.now(TZ))
+   try: record(s,value)
+   except sqlite3.Error as e: value['history_error']=str(e)
+   with lock:
+    state[s]=value
+    checks[s].update(last_check=datetime.now(TZ).isoformat(),errors=errors,valid_boards=len(rows))
+    progress.update(completed=progress['completed']+1,last_check=checks[s]['last_check'])
+  with lock: progress.update(current=None,next_check=(datetime.now(TZ)+timedelta(seconds=180)).isoformat())
   time.sleep(180)
 class Handler(SimpleHTTPRequestHandler):
  def do_GET(self):
   self.path=urlsplit(self.path).path
   if self.path=='/health':
    self.send_response(200);self.end_headers();self.wfile.write(b'OK');return
+  if self.path in ('/api/diagnostics','/api/history'):
+   try:
+    with lock: data=json.dumps(dict(progress=progress,checks=checks,registry=registry(),enabled=os.getenv('ENABLE_LIVE')=='1') if self.path.endswith('diagnostics') else history(),ensure_ascii=False).encode()
+    self.send_response(200)
+   except sqlite3.Error:
+    data=b'[]';self.send_response(503)
+   self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(data);return
   if self.path=='/api/registry':
    data=json.dumps(registry(),ensure_ascii=False).encode()
    self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.end_headers();self.wfile.write(data);return
