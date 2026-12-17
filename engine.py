@@ -1,10 +1,10 @@
-import sqlite3,re,json,time,threading,urllib.request,os,math
+import urllib.error,sqlite3,re,json,time,threading,urllib.request,os,math
 from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 from html.parser import HTMLParser
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, quote
 TZ=ZoneInfo('Europe/Sofia'); BASE='https://live.bdz.bg/bg/'
 STATIONS='София|София Север|Искър|Мездра|Червен бряг|Левски|Горна Оряховица|Русе|Каспичан|Варна|Карнобат|Бургас|Дъбово|Тулово|Стара Загора|Пловдив|Септември|Карлово|Перник|Дупница|Бойчиновци|Брусарци|Самуил|Синдел|Волуяк|Зимница|Димитровград|Нова Загора|Подуяне Пътническа|Радомир|Съединение|Долно Езерово|Комунари|Ветово|Царева ливада|Дряново|Ямбол|Крумово|Белозем'.split('|')
 REGISTRY={'София':'sofia','Мездра':'mezdra','Горна Оряховица':'gorna-orjahovica'}
@@ -98,17 +98,62 @@ def alternatives(r, departures, now):
  target=r['outgoing']['direction'].strip().casefold()
  earliest=max(datetime.fromisoformat(r['incoming']['expected'])+timedelta(minutes=5),now)
  return sorted([t for t in departures if t['direction'].strip().casefold()==target and t['train']!=r['outgoing']['train'] and datetime.fromisoformat(t['expected'])>=earliest],key=lambda t:t['expected'])[:3]
+# Explicit opt-in; no unapproved bulk requests by default.
+AUTO_VERIFY=os.getenv('AUTO_VERIFY_STATIONS')=='1'
+PRIORITY=['Пловдив','Стара Загора','Карлово','Дъбово','Синдел','Каспичан','Левски','Червен бряг','Варна','Бургас','Русе','Перник']
+verification={}
+def fetch_board(station,slug,kind,diagnostics):
+ url=BASE+slug+'/'+kind
+ for attempt in range(2):
+  try:
+   with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'RailConnectBG/0.7'}),timeout=15) as f:
+    if f.geturl()!=url: raise ValueError('Неочаквано пренасочване')
+    html=f.read(2000001)
+    if len(html)>2000000: raise ValueError('Прекалено голям отговор')
+   rows,stamp=parse(html.decode('utf-8'),station,datetime.now(TZ),kind,diagnostics)
+   if not rows: raise ValueError('Няма валидни записи')
+   return rows,stamp
+  except urllib.error.HTTPError as e:
+   if e.code not in (408,500,502,503,504) or attempt: raise
+  except (urllib.error.URLError,TimeoutError):
+   if attempt: raise
+  time.sleep(20)
+def ordered_stations():
+ # Every active station is scanned once per cycle; risk only changes order.
+ return sorted(REGISTRY.items(),key=lambda item:not any(0<r['wait']<=30 for r in state[item[0]].get('connections',[]) if state[item[0]].get('updated') and (datetime.now(TZ)-datetime.fromisoformat(state[item[0]]['updated'])).total_seconds()<=300))
+def verify_next():
+ if not AUTO_VERIFY or len(REGISTRY)>=STAGE: return
+ for station in dict.fromkeys(PRIORITY+STATIONS):
+  if station in REGISTRY: continue
+  previous=verification.get(station,{})
+  if previous and time.time()-previous['time']<3600: continue
+  slug=CANDIDATES[station]; errors=[]
+  for kind in ('arrivals','departures'):
+   try: fetch_board(station,slug,kind,[])
+   except Exception as e: errors.append(kind+': '+str(e))
+   time.sleep(10)
+  with lock:
+   verification[station]={'time':time.time(),'errors':errors}
+   if not errors:
+    VERIFIED[station]=slug; REGISTRY[station]=slug
+    state[station]={'error':'Очаква първо сканиране','connections':[]}
+  return
+# No independent Ivkoni feed is configured. Adapter contract only.
+class IvkoniAdapter:
+ def boards(self,station):
+  raise NotImplementedError('Няма потвърден източник от Ивкони Експрес')
 def scan():
  while True:
-  with lock: progress.update(completed=0,next_check=None)
-  for s,slug in REGISTRY.items():
+  with lock: progress.update(completed=0,next_check=None,current="Проверка на адреси")
+  verify_next()
+  with lock: progress.update(total=len(REGISTRY))
+  for s,slug in ordered_stations():
    with lock: progress.update(current=s); checks.setdefault(s,{})["last_attempt"]=datetime.now(TZ).isoformat()
    diagnostics=[]; rows={}; stamps=[]; errors=[]
    for kind in ('arrivals','departures'):
     url=BASE+slug+'/'+kind
     try:
-     with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'RailConnectBG/0.6 (pilot)'}),timeout=15) as f: html=f.read().decode('utf-8')
-     r,stamp=parse(html,s,datetime.now(TZ),kind,diagnostics); rows[kind]=r; stamps.append(stamp)
+     r,stamp=fetch_board(s,slug,kind,diagnostics); rows[kind]=r; stamps.append(stamp)
     except Exception as e: errors.append(dict(kind=kind,url=url,reason=str(e)))
     time.sleep(10)
    value=dict(updated=min(stamps).isoformat() if stamps else None,connections=connections(rows.get('arrivals',[]),rows.get('departures',[]),datetime.now(TZ)) if len(rows)==2 else [],error=None if stamps else 'Няма надеждни данни',arrivals=rows.get('arrivals',[]),departures=rows.get('departures',[]),diagnostics=diagnostics,errors=errors)
@@ -128,13 +173,14 @@ class Handler(SimpleHTTPRequestHandler):
    self.send_response(200);self.end_headers();self.wfile.write(b'OK');return
   if self.path in ('/api/diagnostics','/api/history'):
    try:
-    with lock: data=json.dumps(dict(progress=progress,checks=checks,registry=registry(),enabled=os.getenv('ENABLE_LIVE')=='1') if self.path.endswith('diagnostics') else history(),ensure_ascii=False).encode()
+    with lock: data=json.dumps(dict(progress=progress,checks=checks,registry=registry(),verification=verification,ivkoni='not_configured',enabled=os.getenv('ENABLE_LIVE')=='1') if self.path.endswith('diagnostics') else history(),ensure_ascii=False).encode()
     self.send_response(200)
    except sqlite3.Error:
     data=b'[]';self.send_response(503)
    self.send_header('Content-Type','application/json; charset=utf-8');self.send_header('Cache-Control','no-store');self.end_headers();self.wfile.write(data);return
   if self.path=='/api/registry':
-   data=json.dumps(registry(),ensure_ascii=False).encode()
+   
+   with lock: data=json.dumps(registry(),ensure_ascii=False).encode()
    self.send_response(200);self.send_header('Content-Type','application/json; charset=utf-8');self.end_headers();self.wfile.write(data);return
   if self.path=='/api/status':
    with lock: data=json.dumps(state,ensure_ascii=False).encode()

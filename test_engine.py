@@ -40,3 +40,29 @@ class UpgradeTests(unittest.TestCase):
   with tempfile.TemporaryDirectory() as d,patch.object(engine,'HISTORY',Path(d)/'test.db'):
    stamp=datetime.now(TZ).isoformat();v={'updated':stamp,'arrivals':[{'train':'1','planned':stamp,'delay':10}]}
    record('София',v);record('София',v);self.assertEqual(len(history()),1)
+
+class V07Tests(unittest.TestCase):
+ def test_retry(self):
+  import engine
+  from unittest.mock import patch,MagicMock
+  from urllib.error import URLError
+  url=BASE+'mezdra/arrivals'; f=MagicMock();f.geturl.return_value=url;f.read.return_value=b'html';ctx=MagicMock();ctx.__enter__.return_value=f
+  with patch.object(engine.urllib.request,'urlopen',side_effect=[URLError('temporary'),ctx]) as call,patch.object(engine.time,'sleep'),patch.object(engine,'parse',return_value=([{'train':'1'}],datetime.now(TZ))):
+   self.assertEqual(fetch_board('Мездра','mezdra','arrivals',[])[0],[{'train':'1'}]);self.assertEqual(call.call_count,2)
+ def test_404(self):
+  import engine
+  from unittest.mock import patch
+  from urllib.error import HTTPError
+  with patch.object(engine.urllib.request,'urlopen',side_effect=HTTPError('url',404,'missing',{},None)) as call:
+   with self.assertRaises(HTTPError):fetch_board('Мездра','mezdra','arrivals',[])
+   self.assertEqual(call.call_count,1)
+ def test_verify(self):
+  import engine
+  from unittest.mock import patch
+  with patch.object(engine,'AUTO_VERIFY',True),patch.object(engine,'STAGE',4),patch.object(engine,'REGISTRY',dict(PILOT)),patch.object(engine,'VERIFIED',dict(PILOT)),patch.object(engine,'verification',{}),patch.object(engine,'state',{}),patch.object(engine,'fetch_board',return_value=([{}],datetime.now(TZ))),patch.object(engine.time,'sleep'):
+   verify_next();self.assertIn('Пловдив',engine.REGISTRY);verify_next();self.assertEqual(len(engine.REGISTRY),4)
+ def test_failed_verification(self):
+  import engine
+  from unittest.mock import patch
+  with patch.object(engine,'AUTO_VERIFY',True),patch.object(engine,'STAGE',4),patch.object(engine,'REGISTRY',dict(PILOT)),patch.object(engine,'verification',{}),patch.object(engine,'fetch_board',side_effect=ValueError('bad')),patch.object(engine.time,'sleep'):
+   verify_next();self.assertEqual(len(engine.REGISTRY),3);self.assertTrue(engine.verification['Пловдив']['errors'])

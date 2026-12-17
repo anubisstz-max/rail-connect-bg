@@ -10,7 +10,7 @@ if __name__=='__main__':
   for kind in ('arrivals','departures'):
    url=BASE+slug+'/'+kind
    try:
-    with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'RailConnectBG/0.6 verification'}),timeout=15) as f: rows,stamp=parse(f.read().decode('utf-8'),station,datetime.now(TZ),kind)
+    with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'RailConnectBG/0.7 verification'}),timeout=15) as f: rows,stamp=parse(f.read().decode('utf-8'),station,datetime.now(TZ),kind)
     report[station][kind]={'url':url,'parsed':len(rows),'source':stamp.isoformat()}
    except Exception as e:report[station][kind]={'url':url,'error':str(e)}
    time.sleep(10)
